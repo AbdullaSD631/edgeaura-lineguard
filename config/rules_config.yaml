@@ -1,0 +1,195 @@
+device_id: "L1-DEVKIT-SIM-01"
+
+engine:
+  loop_hz: 1.0
+
+power:
+  v_in_min: 20.0
+  v_in_max: 28.0
+  sag_duration_s: 5.0
+  overcurrent_threshold: 0.8
+
+temps:
+  board_max: 80.0
+  ambient_max: 60.0
+  dtemp_dt_max: 10.0
+
+bus:
+  idle_timeout_s: 10.0
+  max_crc_error_rate: 0.05
+  max_timeout_rate: 0.05
+
+modbus:
+  regs:
+    V_RMS: { min: 180.0, max: 260.0 }
+    I_RMS: { min: 0.0,   max: 10.0  }
+    P_ACTIVE: { min: 0.0, max: 2500.0 }
+  stuck:
+    epsilon: 0.1
+    duration_s: 60
+  spike:
+    thresholds:
+      I_RMS: 3.0
+      P_ACTIVE: 500.0
+
+fw:
+  reboots_per_hour_warn: 3
+
+security:
+  auth_failures_10min_warn: 5
+  mqtt_reconnects_30min_warn: 5
+
+rules:
+  - code: POWER_SAG
+    enabled: true
+    category: power
+    severity: ALERT
+    kind: threshold_under_duration
+    source: "power.v_in"
+    params:
+      min_value: "@power.v_in_min"
+      duration_s: "@power.sag_duration_s"
+      message: "Input voltage below {min_value}V for >= {duration_s}s (now={value}V)"
+
+  - code: POWER_OVERVOLT
+    enabled: true
+    category: power
+    severity: ALERT
+    kind: threshold_over_instant
+    source: "power.v_in"
+    params:
+      max_value: "@power.v_in_max"
+      message: "Input voltage above {max_value}V (now={value}V)"
+
+  - code: POWER_OVERCURRENT
+    enabled: true
+    category: power
+    severity: ALERT
+    kind: threshold_over_instant
+    source: "power.i_in"
+    params:
+      max_value: "@power.overcurrent_threshold"
+      message: "Input current above {max_value}A (now={value}A)"
+
+  - code: TEMP_BOARD_HIGH
+    enabled: true
+    category: temp
+    severity: ALERT
+    kind: threshold_over_instant
+    source: "temps.board"
+    params:
+      max_value: "@temps.board_max"
+      message: "Board temp high: {value}°C > {max_value}°C"
+
+  - code: TEMP_AMBIENT_HIGH
+    enabled: true
+    category: temp
+    severity: WARN
+    kind: threshold_over_duration
+    source: "temps.ambient"
+    params:
+      max_value: "@temps.ambient_max"
+      duration_s: 10.0
+      message: "Ambient temp high: {value}°C > {max_value}°C for >= {duration_s}s"
+
+  - code: TEMP_RISE_FAST
+    enabled: true
+    category: temp
+    severity: WARN
+    kind: slope_over_window
+    source: "temps.board"
+    params:
+      window_s: 20.0
+      max_delta: "@temps.dtemp_dt_max"
+      message: "Board temp rose fast: Δ={delta}°C in {window_s}s"
+
+  - code: BUS_IDLE
+    enabled: true
+    category: bus
+    severity: WARN
+    kind: threshold_over_instant
+    source: "bus.idle_duration_s"
+    params:
+      max_value: "@bus.idle_timeout_s"
+      message: "RS-485 bus idle for {value}s"
+
+  - code: BUS_NOISY
+    enabled: true
+    category: bus
+    severity: WARN
+    kind: threshold_over_window
+    source: "bus.crc_error_rate"
+    params:
+      max_value: "@bus.max_crc_error_rate"
+      window_s: 30.0
+      alert_factor: 4.0
+      message: "CRC error rate high: {value} > {max_value}"
+
+  - code: BUS_TIMEOUTS
+    enabled: true
+    category: bus
+    severity: WARN
+    kind: threshold_over_window
+    source: "bus.timeout_rate"
+    params:
+      max_value: "@bus.max_timeout_rate"
+      window_s: 30.0
+      message: "Timeout rate high: {value} > {max_value}"
+
+  - code: MODBUS_REG_OOR
+    enabled: true
+    category: modbus
+    severity: ALERT
+    kind: modbus_reg_range
+    source: "modbus.regs"
+    params:
+      regs_config_path: "@modbus.regs"
+
+  - code: MODBUS_REG_STUCK
+    enabled: true
+    category: modbus
+    severity: WARN
+    kind: modbus_reg_stuck
+    source: "modbus.regs"
+    params:
+      epsilon: "@modbus.stuck.epsilon"
+      duration_s: "@modbus.stuck.duration_s"
+
+  - code: MODBUS_REG_SPIKE
+    enabled: true
+    category: modbus
+    severity: WARN
+    kind: modbus_reg_spike
+    source: "modbus.regs"
+    params:
+      spike_thresholds: "@modbus.spike.thresholds"
+
+  - code: FW_REBOOTS_OFTEN
+    enabled: true
+    category: fw
+    severity: WARN
+    kind: simple_threshold
+    source: "fw.reboot_count_last_hour"
+    params:
+      max_value: "@fw.reboots_per_hour_warn"
+      message: "Too many reboots in last hour: {value} > {max_value}"
+
+  - code: SEC_AUTH_FAIL_MANY
+    enabled: true
+    category: security
+    severity: WARN
+    kind: simple_threshold
+    source: "security.auth_failures_10min"
+    params:
+      max_value: "@security.auth_failures_10min_warn"
+      message: "Auth failures in 10min high: {value} > {max_value}"
+
+  - code: NET_MQTT_FLAPPING
+    enabled: true
+    category: net
+    severity: WARN
+    kind: simple_threshold
+    source: "security.mqtt_reconnects_30min"
+    params:
+      max_value: "@security.mqtt_reconnects_30min_warn"
+      message: "MQTT reconnects in 30min high: {value} > {max_value}"
